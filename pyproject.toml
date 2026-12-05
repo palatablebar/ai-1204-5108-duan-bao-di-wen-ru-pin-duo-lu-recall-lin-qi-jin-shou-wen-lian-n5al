@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cold-dairy-recall"
+version = "0.1.0"
+description = "Short-shelf-life chilled dairy multi-channel recall with expiry redline and cold-chain linkage"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+cold-dairy-recall = "cold_dairy_recall.cli:main"

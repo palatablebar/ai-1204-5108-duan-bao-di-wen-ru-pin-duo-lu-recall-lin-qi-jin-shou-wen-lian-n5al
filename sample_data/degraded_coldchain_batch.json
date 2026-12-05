@@ -1,0 +1,112 @@
+{
+  "batch_id": "BATCH-20261204-DEGRADED",
+  "store_id": "CVS-SH-099",
+  "evaluation_time": "2026-12-04T08:00:00Z",
+  "query": "高蛋白 巴氏鲜奶 4.0g 250ml",
+  "seed_flavors": ["零方差菌种", "不存在的口味"],
+  "top_k": 5,
+  "truck_telemetry": [
+    {
+      "truck_id": "TRK-BAD-99",
+      "route_code": "R-NIGHT-ERR",
+      "measured_temp_c": 11.8,
+      "excursion_minutes": 45,
+      "recorded_at": "2026-12-04T06:15:00Z"
+    },
+    {
+      "truck_id": "TRK-OK-01",
+      "route_code": "R-DAY-OK",
+      "measured_temp_c": 3.8,
+      "excursion_minutes": 0,
+      "recorded_at": "2026-12-04T07:50:00Z"
+    }
+  ],
+  "catalog_lots": [
+    {
+      "sku_id": "DAIRY-DEG-01",
+      "lot_id": "LOT-DEG-MULTI-RULE",
+      "title": "高蛋白 巴氏鲜奶 高蛋白 巴氏鲜奶 4.0g 250ml 断链兼召回测试",
+      "category": "pasteurized_milk",
+      "protein_g_per_100ml": 4.0,
+      "volume_ml": 250,
+      "flavors": ["零方差菌种"],
+      "cultures": ["嗜热链球菌"],
+      "truck_id": "TRK-BAD-99",
+      "produced_at": "2026-11-30T08:00:00Z",
+      "expires_at": "2026-12-05T08:00:00Z",
+      "shelf_tier": 1,
+      "slot_position": 1,
+      "historical_impressions": 200,
+      "historical_clicks": 50,
+      "recalled": true,
+      "seal_intact": false,
+      "stock_units": 12
+    },
+    {
+      "sku_id": "DAIRY-DEG-02",
+      "lot_id": "LOT-DEG-EXACT-CUTOFF",
+      "title": "高蛋白 巴氏鲜奶 4.0g 250ml 临期红线边界整点",
+      "category": "pasteurized_milk",
+      "protein_g_per_100ml": 4.0,
+      "volume_ml": 250,
+      "flavors": ["零方差菌种"],
+      "cultures": ["保加利亚乳杆菌"],
+      "truck_id": "TRK-OK-01",
+      "produced_at": "2026-11-28T20:00:00Z",
+      "expires_at": "2026-12-05T20:00:00Z",
+      "shelf_tier": 2,
+      "slot_position": 3,
+      "historical_impressions": 120,
+      "historical_clicks": 20,
+      "recalled": false,
+      "seal_intact": true,
+      "stock_units": 15
+    },
+    {
+      "sku_id": "DAIRY-DEG-03",
+      "lot_id": "LOT-DEG-SURVIVOR",
+      "title": "高蛋白 巴氏鲜奶 4.0g 250ml 低温安全批次",
+      "category": "pasteurized_milk",
+      "protein_g_per_100ml": 4.0,
+      "volume_ml": 250,
+      "flavors": ["零方差菌种"],
+      "cultures": ["保加利亚乳杆菌"],
+      "truck_id": "TRK-OK-01",
+      "produced_at": "2026-12-03T08:00:00Z",
+      "expires_at": "2026-12-10T08:00:00Z",
+      "shelf_tier": 4,
+      "slot_position": 10,
+      "historical_impressions": 40,
+      "historical_clicks": 12,
+      "recalled": false,
+      "seal_intact": true,
+      "stock_units": 20
+    },
+    {
+      "sku_id": "DAIRY-DEG-04",
+      "lot_id": "LOT-DEG-FUTURE",
+      "title": "高蛋白 巴氏鲜奶 4.0g 250ml 未来生产时间异常单",
+      "category": "pasteurized_milk",
+      "protein_g_per_100ml": 4.0,
+      "volume_ml": 250,
+      "flavors": ["零方差菌种"],
+      "cultures": ["保加利亚乳杆菌"],
+      "truck_id": "TRK-OK-01",
+      "produced_at": "2026-12-04T12:00:00Z",
+      "expires_at": "2026-12-12T12:00:00Z",
+      "shelf_tier": 3,
+      "slot_position": 5,
+      "historical_impressions": 0,
+      "historical_clicks": 0,
+      "recalled": false,
+      "seal_intact": true,
+      "stock_units": 8
+    }
+  ],
+  "cooccurrence_edges": [
+    {"source": "零方差菌种", "target": "DAIRY-DEG-01", "weight": 5.0},
+    {"source": "零方差菌种", "target": "DAIRY-DEG-02", "weight": 5.0},
+    {"source": "零方差菌种", "target": "DAIRY-DEG-03", "weight": 5.0},
+    {"source": "零方差菌种", "target": "DAIRY-DEG-04", "weight": 5.0}
+  ]
+}

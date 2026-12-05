@@ -1,0 +1,44 @@
+{
+  "policy_key": "default_chilled_dairy_policy",
+  "cold_chain": {
+    "max_safe_temp_c": 6.0,
+    "min_safe_temp_c": 1.0,
+    "max_excursion_minutes": 15,
+    "severe_breach_temp_c": 8.0
+  },
+  "expiry_redline": {
+    "pasteurized_milk_min_remaining_hours": 36.0,
+    "chilled_yogurt_min_remaining_hours": 48.0,
+    "fermented_drink_min_remaining_hours": 42.0,
+    "default_min_remaining_hours": 36.0
+  },
+  "bm25": {
+    "k1": 1.5,
+    "b": 0.75,
+    "temperature": 1.0
+  },
+  "flavor_graph": {
+    "damping_alpha": 0.65,
+    "min_edge_weight": 0.05,
+    "variance_epsilon": 1e-12
+  },
+  "rrf": {
+    "k_constant": 60.0,
+    "bm25_weight": 0.55,
+    "graph_weight": 0.45,
+    "quantile_blend_ratio": 0.3
+  },
+  "shelf_debias": {
+    "eta": 0.82,
+    "min_propensity_clip": 0.2,
+    "max_weight_clip": 4.0,
+    "self_normalize": true
+  },
+  "rule_priority": [
+    "CHAIN_THERMAL_BREACH",
+    "LOT_RECALL_HOLD",
+    "EXPIRY_REDLINE_EXPIRED",
+    "FUTURE_PRODUCTION_LOT",
+    "SEAL_INTEGRITY_FAIL"
+  ]
+}

@@ -1,0 +1,25 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "18308:8000"
+    environment:
+      COLD_DAIRY_HOST: "0.0.0.0"
+      COLD_DAIRY_PORT: "8000"
+      COLD_DAIRY_DB_PATH: "/app/data/cold_dairy_state.db"
+      COLD_DAIRY_POLICY_PATH: "/app/configs/dairy_coldchain_policy.json"
+      COLD_DAIRY_EXPORT_DIR: "/app/data/exports"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).read()",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
