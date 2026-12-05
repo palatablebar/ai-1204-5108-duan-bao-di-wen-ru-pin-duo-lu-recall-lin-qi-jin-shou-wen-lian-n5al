@@ -17,7 +17,10 @@ from cold_dairy_recall.expiry_chain_filter.cutoff_gate import (
 from cold_dairy_recall.truck_temp_monitor import ColdChainStateSnapshot
 
 
-def _state(breached: tuple[str, ...] = ("TRK-BAD-99",)) -> ColdChainStateSnapshot:
+def _state(
+    breached: tuple[str, ...] = ("TRK-BAD-99",),
+    heat: dict[str, float] | None = None,
+) -> ColdChainStateSnapshot:
     return ColdChainStateSnapshot(
         policy_key="policy_m4",
         version=3,
@@ -33,6 +36,7 @@ def _state(breached: tuple[str, ...] = ("TRK-BAD-99",)) -> ColdChainStateSnapsho
         breached_trucks=breached,
         policy_digest="digest_m4_v3",
         updated_at="2026-12-04T08:00:00Z",
+        heat_penalty_hours_by_truck=dict(heat or {}),
     )
 
 
@@ -208,6 +212,98 @@ class TestExpiryChainFilter(unittest.TestCase):
             )
         )
         self.assertEqual(res.blocked_lots[0].primary_block_reason, "ZERO_STOCK_UNAVAILABLE")
+
+    def test_heat_exposure_reduction_drops_lot_below_category_redline(self) -> None:
+        """heated-but-unbreached lot keeps original expiry anchor but is judged on reduced life."""
+        # Remaining 37.0h at eval; milk redline is 36h -> survives without heat.
+        heated_lot = DairyLotComplianceRecord(
+            sku_id="SKU-HEAT-37H",
+            lot_id="LOT-HEAT-37H",
+            category="pasteurized_milk",
+            truck_id="TRK-WARM-7",
+            produced_at="2026-12-01T08:00:00Z",
+            expires_at="2026-12-05T21:00:00Z",
+            stock_units=10,
+        )
+        res_no_heat = self.service.filter_lots(
+            ExpiryFilterRequest(
+                evaluation_time="2026-12-04T08:00:00Z",
+                lots=(heated_lot,),
+                cold_chain_state=_state(),
+            )
+        )
+        self.assertEqual([s.sku_id for s in res_no_heat.surviving_lots], ["SKU-HEAT-37H"])
+
+        # 2h heat reduction -> effective 35.0h < 36h redline -> exits the restock order.
+        res_heat = self.service.filter_lots(
+            ExpiryFilterRequest(
+                evaluation_time="2026-12-04T08:00:00Z",
+                lots=(heated_lot,),
+                cold_chain_state=_state(heat={"TRK-WARM-7": 2.0}),
+            )
+        )
+        self.assertEqual(len(res_heat.surviving_lots), 0)
+        blocked = res_heat.blocked_lots[0]
+        self.assertEqual(blocked.primary_block_reason, "EXPIRY_REDLINE_EXPIRED")
+        self.assertAlmostEqual(blocked.heat_penalty_hours, 2.0)
+        self.assertAlmostEqual(blocked.effective_remaining_hours, 35.0)
+        # Gate still anchors on the ORIGINAL expiry date: cutoff instant is unchanged.
+        self.assertEqual(blocked.hard_cutoff_at, "2026-12-04T09:00:00Z")
+        self.assertIn("heat", blocked.detail)
+
+    def test_heat_exposed_lot_above_redline_survives_with_reduced_effective_hours(self) -> None:
+        """heat reduction is reported on survivors without blocking when redline is not crossed."""
+        lot = DairyLotComplianceRecord(
+            sku_id="SKU-HEAT-OK",
+            lot_id="LOT-HEAT-OK",
+            category="pasteurized_milk",
+            truck_id="TRK-WARM-8",
+            produced_at="2026-12-01T08:00:00Z",
+            expires_at="2026-12-06T00:00:00Z",
+            stock_units=6,
+        )
+        res = self.service.filter_lots(
+            ExpiryFilterRequest(
+                evaluation_time="2026-12-04T08:00:00Z",
+                lots=(lot,),
+                cold_chain_state=_state(heat={"TRK-WARM-8": 1.5}),
+            )
+        )
+        self.assertEqual(len(res.blocked_lots), 0)
+        survivor = res.surviving_lots[0]
+        self.assertAlmostEqual(survivor.remaining_hours, 40.0)
+        self.assertAlmostEqual(survivor.heat_penalty_hours, 1.5)
+        self.assertAlmostEqual(survivor.effective_remaining_hours, 38.5)
+
+    def test_heat_reduction_only_applies_to_the_heated_truck_lots(self) -> None:
+        """only lots carried by the heated truck are reduced; other trucks are untouched."""
+        heated = DairyLotComplianceRecord(
+            sku_id="SKU-ON-WARM",
+            lot_id="LOT-ON-WARM",
+            category="pasteurized_milk",
+            truck_id="TRK-WARM-9",
+            produced_at="2026-12-01T08:00:00Z",
+            expires_at="2026-12-05T21:00:00Z",
+            stock_units=4,
+        )
+        healthy = DairyLotComplianceRecord(
+            sku_id="SKU-ON-COOL",
+            lot_id="LOT-ON-COOL",
+            category="pasteurized_milk",
+            truck_id="TRK-OK-01",
+            produced_at="2026-12-01T08:00:00Z",
+            expires_at="2026-12-05T21:00:00Z",
+            stock_units=4,
+        )
+        res = self.service.filter_lots(
+            ExpiryFilterRequest(
+                evaluation_time="2026-12-04T08:00:00Z",
+                lots=(heated, healthy),
+                cold_chain_state=_state(heat={"TRK-WARM-9": 2.0}),
+            )
+        )
+        self.assertEqual([s.sku_id for s in res.surviving_lots], ["SKU-ON-COOL"])
+        self.assertEqual([b.sku_id for b in res.blocked_lots], ["SKU-ON-WARM"])
 
 
 if __name__ == "__main__":

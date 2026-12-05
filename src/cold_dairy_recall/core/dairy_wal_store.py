@@ -135,6 +135,7 @@ class DairyWalStore:
                     severe_breach_temp_c REAL NOT NULL,
                     cutoff_hours_json TEXT NOT NULL,
                     breached_trucks_json TEXT NOT NULL,
+                    heated_trucks_json TEXT NOT NULL DEFAULT '{}',
                     policy_digest TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -168,4 +169,17 @@ class DairyWalStore:
                     created_at TEXT NOT NULL
                 );
                 """
+            )
+            self._migrate_schema(conn)
+
+    def _migrate_schema(self, conn: sqlite3.Connection) -> None:
+        """Backfill columns introduced after the initial schema on legacy databases."""
+        columns = {
+            str(row["name"])
+            for row in conn.execute("PRAGMA table_info(coldchain_policy_state)").fetchall()
+        }
+        if "heated_trucks_json" not in columns:
+            conn.execute(
+                "ALTER TABLE coldchain_policy_state "
+                "ADD COLUMN heated_trucks_json TEXT NOT NULL DEFAULT '{}'"
             )

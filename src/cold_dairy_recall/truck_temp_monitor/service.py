@@ -55,6 +55,7 @@ class TruckTempMonitorService:
             severe_breach_temp_c=severe,
             cutoff_hours_by_category=cutoffs,
             breached_trucks=(),
+            heat_penalty_hours_by_truck={},
         )
         now_iso = _utc_now_iso()
         with self.store.transaction() as conn:
@@ -63,8 +64,9 @@ class TruckTempMonitorService:
                 INSERT OR IGNORE INTO coldchain_policy_state (
                     policy_key, version, max_safe_temp_c, min_safe_temp_c,
                     max_excursion_minutes, severe_breach_temp_c,
-                    cutoff_hours_json, breached_trucks_json, policy_digest, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cutoff_hours_json, breached_trucks_json, heated_trucks_json,
+                    policy_digest, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self.policy_key,
@@ -75,6 +77,7 @@ class TruckTempMonitorService:
                     severe,
                     json.dumps(cutoffs, sort_keys=True),
                     json.dumps([]),
+                    json.dumps({}),
                     digest,
                     now_iso,
                 ),
@@ -83,6 +86,12 @@ class TruckTempMonitorService:
     def _row_to_snapshot(self, row: sqlite3.Row) -> ColdChainStateSnapshot:
         cutoffs = {str(k): float(v) for k, v in json.loads(row["cutoff_hours_json"]).items()}
         breached = tuple(sorted(set(str(t) for t in json.loads(row["breached_trucks_json"]))))
+        heat_raw = json.loads(row["heated_trucks_json"]) if row["heated_trucks_json"] else {}
+        heat = {
+            str(k): float(v)
+            for k, v in sorted(heat_raw.items())
+            if float(v) > 0.0
+        }
         return ColdChainStateSnapshot(
             policy_key=str(row["policy_key"]),
             version=int(row["version"]),
@@ -94,6 +103,7 @@ class TruckTempMonitorService:
             breached_trucks=breached,
             policy_digest=str(row["policy_digest"]),
             updated_at=str(row["updated_at"]),
+            heat_penalty_hours_by_truck=heat,
         )
 
     def get_current_state(self) -> ColdChainStateSnapshot:
@@ -133,12 +143,29 @@ class TruckTempMonitorService:
                 severe_breach_temp_c=current.severe_breach_temp_c,
             )
 
-            next_version = current.version
+            # Idempotent state transition: a retry of an already-committed breach
+            # or heat report for the same truck never re-advances the version, and
+            # repeated micro excursions keep the single worst reading (max), never
+            # the sum, so same-truck reports are not double-counted.
             updated_breached = set(current.breached_trucks)
+            updated_heat = dict(current.heat_penalty_hours_by_truck)
+            truck_already_breached = event.truck_id in updated_breached
+            state_changed = False
             if assessment.is_breach:
-                updated_breached.add(event.truck_id)
+                if not truck_already_breached:
+                    updated_breached.add(event.truck_id)
+                    state_changed = True
+            elif not truck_already_breached and assessment.heat_penalty_hours > 0.0:
+                previous_penalty = float(updated_heat.get(event.truck_id, 0.0))
+                if assessment.heat_penalty_hours > previous_penalty:
+                    updated_heat[event.truck_id] = float(assessment.heat_penalty_hours)
+                    state_changed = True
+
+            next_version = current.version
+            if state_changed:
                 next_version = current.version + 1
                 sorted_breached = tuple(sorted(updated_breached))
+                sorted_heat = dict(sorted(updated_heat.items()))
                 next_digest = compute_coldchain_digest(
                     policy_key=self.policy_key,
                     max_safe_temp_c=current.max_safe_temp_c,
@@ -147,17 +174,20 @@ class TruckTempMonitorService:
                     severe_breach_temp_c=current.severe_breach_temp_c,
                     cutoff_hours_by_category=current.cutoff_hours_by_category,
                     breached_trucks=sorted_breached,
+                    heat_penalty_hours_by_truck=sorted_heat,
                 )
                 now_iso = _utc_now_iso()
                 cursor = conn.execute(
                     """
                     UPDATE coldchain_policy_state
-                    SET version = ?, breached_trucks_json = ?, policy_digest = ?, updated_at = ?
+                    SET version = ?, breached_trucks_json = ?, heated_trucks_json = ?,
+                        policy_digest = ?, updated_at = ?
                     WHERE policy_key = ? AND version = ?
                     """,
                     (
                         next_version,
                         json.dumps(list(sorted_breached)),
+                        json.dumps(sorted_heat),
                         next_digest,
                         now_iso,
                         self.policy_key,
@@ -177,6 +207,7 @@ class TruckTempMonitorService:
                     breached_trucks=sorted_breached,
                     policy_digest=next_digest,
                     updated_at=now_iso,
+                    heat_penalty_hours_by_truck=sorted_heat,
                 )
             else:
                 next_snapshot = current
@@ -262,6 +293,12 @@ class TruckTempMonitorService:
             remaining_breached = tuple(
                 sorted(set(current.breached_trucks) - set(request.cleared_trucks))
             )
+            cleared_set = set(request.cleared_trucks)
+            remaining_heat = {
+                truck: hours
+                for truck, hours in current.heat_penalty_hours_by_truck.items()
+                if truck not in cleared_set
+            }
             next_version = current.version + 1
             next_digest = compute_coldchain_digest(
                 policy_key=self.policy_key,
@@ -271,6 +308,7 @@ class TruckTempMonitorService:
                 severe_breach_temp_c=severe,
                 cutoff_hours_by_category=next_cutoffs,
                 breached_trucks=remaining_breached,
+                heat_penalty_hours_by_truck=remaining_heat,
             )
             now_iso = _utc_now_iso()
             cursor = conn.execute(
@@ -279,7 +317,7 @@ class TruckTempMonitorService:
                 SET version = ?, max_safe_temp_c = ?, min_safe_temp_c = ?,
                     max_excursion_minutes = ?, severe_breach_temp_c = ?,
                     cutoff_hours_json = ?, breached_trucks_json = ?,
-                    policy_digest = ?, updated_at = ?
+                    heated_trucks_json = ?, policy_digest = ?, updated_at = ?
                 WHERE policy_key = ? AND version = ?
                 """,
                 (
@@ -290,6 +328,7 @@ class TruckTempMonitorService:
                     severe,
                     json.dumps(next_cutoffs, sort_keys=True),
                     json.dumps(list(remaining_breached)),
+                    json.dumps(remaining_heat, sort_keys=True),
                     next_digest,
                     now_iso,
                     self.policy_key,
@@ -313,6 +352,7 @@ class TruckTempMonitorService:
                 breached_trucks=remaining_breached,
                 policy_digest=next_digest,
                 updated_at=now_iso,
+                heat_penalty_hours_by_truck=dict(sorted(remaining_heat.items())),
             )
 
     def recent_events(self, limit: int = 20) -> list[dict[str, Any]]:

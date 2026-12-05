@@ -97,6 +97,61 @@ class TestEndToEndColdDairyRecall(unittest.TestCase):
         self.assertNotIn("DAIRY-YG-GRK", approved_v2)
         self.assertTrue(r2["audit_record"]["conservation"]["conservation_ok"])
 
+    def test_heat_exposure_pipeline_reduces_shelf_life_and_invalidates_cache_on_new_snapshot(self) -> None:
+        """M6 heat commit -> new version snapshot -> M3 cache invalidation -> M4 heat-aware gate."""
+        db_path = self.tmp_dir / "e2e_heat.db"
+        orch = DairyRecallOrchestrator(db_path=db_path, policy_path=POLICY_FILE)
+        payload = json.loads(NORMAL_CATALOG.read_text(encoding="utf-8"))
+        # Tighten DAIRY-PM-360 (TRK-SH-02) to 36.1h remaining: survives without heat,
+        # but a 12 min micro excursion (0.2h reduction) pushes it below the 36h redline.
+        for lot in payload["catalog_lots"]:
+            if lot["sku_id"] == "DAIRY-PM-360":
+                lot["expires_at"] = "2026-12-05T20:06:00Z"
+        payload["truck_telemetry"] = [
+            {
+                "truck_id": "TRK-SH-02",
+                "route_code": "R-XUHUI-W",
+                "measured_temp_c": 6.9,
+                "excursion_minutes": 12,
+                "recorded_at": "2026-12-04T07:40:00Z",
+            }
+        ]
+
+        r1 = orch.execute_batch(payload)
+        self.assertEqual(r1["cold_chain_state"]["version"], 2)
+        self.assertEqual(
+            r1["cold_chain_state"]["heat_penalty_hours_by_truck"], {"TRK-SH-02": 0.2}
+        )
+        self.assertFalse(r1["rrf_fusion"]["cache_hit"])
+        blocked = {b["sku_id"]: b for b in r1["expiry_chain_filter"]["blocked_lots"]}
+        self.assertEqual(blocked["DAIRY-PM-360"]["primary_block_reason"], "EXPIRY_REDLINE_EXPIRED")
+        self.assertAlmostEqual(blocked["DAIRY-PM-360"]["heat_penalty_hours"], 0.2)
+        self.assertAlmostEqual(blocked["DAIRY-PM-360"]["effective_remaining_hours"], 35.9)
+        approved = {x["sku_id"] for x in r1["shelf_debias"]["recommended_items"]}
+        self.assertNotIn("DAIRY-PM-360", approved)
+        self.assertTrue(r1["audit_record"]["conservation"]["conservation_ok"])
+
+        # Re-ingesting the identical batch is idempotent: no extra version advance.
+        r_retry = orch.execute_batch(payload)
+        self.assertEqual(r_retry["cold_chain_state"]["version"], 2)
+        self.assertTrue(r_retry["rrf_fusion"]["cache_hit"])
+
+        # A stronger heat reading on the same truck commits a new snapshot and
+        # invalidates the M3 fused-pool cache, forcing recomputation downstream.
+        _, state_v3 = orch.monitor_service.record_telemetry_event(
+            TruckTelemetryEvent("TRK-SH-02", "R-XUHUI-W", 6.95, 14, "2026-12-04T07:55:00Z")
+        )
+        self.assertEqual(state_v3.version, 3)
+        invalidations_before = orch.rrf_service.cache_invalidations
+        r3 = orch.execute_batch(payload, ingest_telemetry=False)
+        self.assertFalse(r3["rrf_fusion"]["cache_hit"])
+        self.assertEqual(orch.rrf_service.cache_invalidations, invalidations_before + 1)
+        self.assertEqual(r3["rrf_fusion"]["policy_version"], 3)
+        self.assertEqual(r3["expiry_chain_filter"]["policy_version"], 3)
+        self.assertEqual(r3["shelf_debias"]["policy_version"], 3)
+        self.assertEqual(r3["audit_record"]["policy_version"], 3)
+        self.assertTrue(r3["audit_record"]["conservation"]["conservation_ok"])
+
     def test_degraded_batch_handles_zero_variance_multi_rule_and_boundary_lots(self) -> None:
         db_path = self.tmp_dir / "e2e_degraded.db"
         orch = DairyRecallOrchestrator(db_path=db_path, policy_path=POLICY_FILE)

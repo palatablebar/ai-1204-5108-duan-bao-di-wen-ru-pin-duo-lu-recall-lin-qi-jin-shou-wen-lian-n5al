@@ -7,6 +7,7 @@ from typing import Any, Mapping, Sequence
 
 from cold_dairy_recall.core.dairy_wal_store import canonical_policy_digest
 from cold_dairy_recall.truck_temp_monitor.contracts import (
+    MINUTES_PER_HOUR,
     ThermalBreachAssessment,
     TruckTelemetryEvent,
 )
@@ -61,6 +62,7 @@ def compute_coldchain_digest(
     severe_breach_temp_c: float,
     cutoff_hours_by_category: Mapping[str, float],
     breached_trucks: Sequence[str],
+    heat_penalty_hours_by_truck: Mapping[str, float] | None = None,
 ) -> str:
     """Compute canonical order-independent SHA-256 digest for cache invalidation."""
     canonical_payload = {
@@ -73,6 +75,11 @@ def compute_coldchain_digest(
             str(k): round(float(v), 4) for k, v in sorted(cutoff_hours_by_category.items())
         },
         "breached_trucks": sorted({str(t).strip() for t in breached_trucks if str(t).strip()}),
+        "heat_penalty_hours_by_truck": {
+            str(k): round(float(v), 4)
+            for k, v in sorted((heat_penalty_hours_by_truck or {}).items())
+            if float(v) > 0.0
+        },
     }
     return canonical_policy_digest(canonical_payload)
 
@@ -135,6 +142,10 @@ def assess_truck_telemetry(
             ),
         )
     if temp > max_safe_temp_c:
+        # Sub-breach heat exposure: each single reading is assessed on its own
+        # observation window; shelf-life reduction equals its own over-temp
+        # duration (1 min exposed = 1 min deducted) and never accumulates
+        # across repeated reports of the same truck.
         return ThermalBreachAssessment(
             truck_id=event.truck_id,
             measured_temp_c=temp,
@@ -145,6 +156,7 @@ def assess_truck_telemetry(
                 f"Brief temp rise {temp:.1f}C for {duration} min remained below "
                 f"{max_excursion_minutes} min breach cutoff"
             ),
+            heat_penalty_hours=duration / MINUTES_PER_HOUR,
         )
     return ThermalBreachAssessment(
         truck_id=event.truck_id,

@@ -53,9 +53,15 @@ def evaluate_lot_compliance(
     produced_dt = parse_utc_timestamp(lot.produced_at)
     expires_dt = parse_utc_timestamp(lot.expires_at)
     min_hours = cold_chain_state.min_remaining_hours_for(lot.category)
+    # The gate always anchors on the ORIGINAL expiry timestamp; sub-breach heat
+    # exposure only reduces the remaining shelf life compared against the redline.
     hard_cutoff_dt = expires_dt - timedelta(hours=min_hours)
     hard_cutoff_iso = hard_cutoff_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
     remaining_hours = (expires_dt - eval_dt).total_seconds() / 3600.0
+    heat_penalty_hours = cold_chain_state.heat_penalty_hours_for(lot.truck_id)
+    effective_remaining_hours = remaining_hours - heat_penalty_hours
+    # Heat reduction pulls the effective redline cutoff earlier by the penalty.
+    effective_cutoff_dt = hard_cutoff_dt - timedelta(hours=heat_penalty_hours)
 
     breached_set = set(cold_chain_state.breached_trucks)
     triggered: list[str] = []
@@ -74,13 +80,22 @@ def evaluate_lot_compliance(
                 triggered.append(rule_code)
                 reasons_by_rule[rule_code] = f"Lot {lot.lot_id} is under manufacturer recall hold"
         elif rule_code == "EXPIRY_REDLINE_EXPIRED":
-            # Half-open [produced_dt, hard_cutoff_dt): eval_dt >= hard_cutoff_dt is strictly blocked
-            if hard_cutoff_dt <= produced_dt or eval_dt >= hard_cutoff_dt:
+            # Half-open [produced_dt, effective_cutoff_dt): eval_dt >= effective cutoff is
+            # strictly blocked; heat-exposed lots are judged on reduced remaining life.
+            if effective_cutoff_dt <= produced_dt or eval_dt >= effective_cutoff_dt:
                 triggered.append(rule_code)
-                reasons_by_rule[rule_code] = (
-                    f"Remaining shelf life {remaining_hours:.2f}h reached/crossed redline "
-                    f"cutoff {min_hours:.2f}h at {hard_cutoff_iso}"
-                )
+                if heat_penalty_hours > 0.0:
+                    reasons_by_rule[rule_code] = (
+                        f"Remaining shelf life {remaining_hours:.2f}h reduced by heat "
+                        f"exposure penalty {heat_penalty_hours:.2f}h to "
+                        f"{effective_remaining_hours:.2f}h, reached/crossed redline "
+                        f"cutoff {min_hours:.2f}h at {hard_cutoff_iso}"
+                    )
+                else:
+                    reasons_by_rule[rule_code] = (
+                        f"Remaining shelf life {remaining_hours:.2f}h reached/crossed redline "
+                        f"cutoff {min_hours:.2f}h at {hard_cutoff_iso}"
+                    )
         elif rule_code == "FUTURE_PRODUCTION_LOT":
             if eval_dt < produced_dt:
                 triggered.append(rule_code)
@@ -116,10 +131,11 @@ def evaluate_lot_compliance(
             remaining_hours=remaining_hours,
             hard_cutoff_at=hard_cutoff_iso,
             detail=reasons_by_rule[primary],
+            heat_penalty_hours=heat_penalty_hours,
         )
         return None, blocked
 
-    if not is_within_half_open_window(eval_dt, produced_dt, hard_cutoff_dt):
+    if not is_within_half_open_window(eval_dt, produced_dt, effective_cutoff_dt):
         blocked = BlockedLotRecord(
             sku_id=lot.sku_id,
             lot_id=lot.lot_id,
@@ -130,6 +146,7 @@ def evaluate_lot_compliance(
             remaining_hours=remaining_hours,
             hard_cutoff_at=hard_cutoff_iso,
             detail="Evaluation instant outside half-open sellable window",
+            heat_penalty_hours=heat_penalty_hours,
         )
         return None, blocked
 
@@ -142,5 +159,6 @@ def evaluate_lot_compliance(
         min_required_hours=min_hours,
         hard_cutoff_at=hard_cutoff_iso,
         stock_units=lot.stock_units,
+        heat_penalty_hours=heat_penalty_hours,
     )
     return surviving, None

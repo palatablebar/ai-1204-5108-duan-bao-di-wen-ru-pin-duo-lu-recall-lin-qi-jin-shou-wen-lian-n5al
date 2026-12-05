@@ -19,6 +19,13 @@
       "measured_temp_c": 3.8,
       "excursion_minutes": 0,
       "recorded_at": "2026-12-04T07:50:00Z"
+    },
+    {
+      "truck_id": "TRK-OK-01",
+      "route_code": "R-DAY-OK",
+      "measured_temp_c": 6.9,
+      "excursion_minutes": 12,
+      "recorded_at": "2026-12-04T07:55:00Z"
     }
   ],
   "catalog_lots": [

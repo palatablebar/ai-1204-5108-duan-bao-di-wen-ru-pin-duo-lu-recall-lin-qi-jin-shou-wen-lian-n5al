@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+MINUTES_PER_HOUR = 60.0
+
 
 class OptimisticLockConflictError(RuntimeError):
     """Raised when an optimistic-locked policy update encounters a stale version."""
@@ -50,6 +52,7 @@ class ThermalBreachAssessment:
     is_breach: bool
     severity: str
     reason: str
+    heat_penalty_hours: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -59,6 +62,7 @@ class ThermalBreachAssessment:
             "is_breach": self.is_breach,
             "severity": self.severity,
             "reason": self.reason,
+            "heat_penalty_hours": round(self.heat_penalty_hours, 4),
         }
 
 
@@ -76,11 +80,16 @@ class ColdChainStateSnapshot:
     breached_trucks: tuple[str, ...]
     policy_digest: str
     updated_at: str
+    heat_penalty_hours_by_truck: dict[str, float] = field(default_factory=dict)
 
     def min_remaining_hours_for(self, category: str) -> float:
         if category in self.cutoff_hours_by_category:
             return float(self.cutoff_hours_by_category[category])
         return float(self.cutoff_hours_by_category.get("default", 36.0))
+
+    def heat_penalty_hours_for(self, truck_id: str) -> float:
+        """Shelf-life reduction (hours) owed by lots on a heated-but-unbreached truck."""
+        return float(self.heat_penalty_hours_by_truck.get(truck_id, 0.0))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -92,6 +101,7 @@ class ColdChainStateSnapshot:
             "severe_breach_temp_c": self.severe_breach_temp_c,
             "cutoff_hours_by_category": dict(sorted(self.cutoff_hours_by_category.items())),
             "breached_trucks": list(self.breached_trucks),
+            "heat_penalty_hours_by_truck": dict(sorted(self.heat_penalty_hours_by_truck.items())),
             "policy_digest": self.policy_digest,
             "updated_at": self.updated_at,
         }

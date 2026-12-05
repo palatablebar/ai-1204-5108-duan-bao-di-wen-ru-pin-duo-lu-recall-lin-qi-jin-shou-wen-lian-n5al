@@ -68,6 +68,12 @@ class SurvivingLotRecord:
     min_required_hours: float
     hard_cutoff_at: str
     stock_units: int
+    heat_penalty_hours: float = 0.0
+
+    @property
+    def effective_remaining_hours(self) -> float:
+        """Remaining shelf life after subtracting the truck heat-exposure reduction."""
+        return self.remaining_hours - self.heat_penalty_hours
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,6 +82,8 @@ class SurvivingLotRecord:
             "category": self.category,
             "truck_id": self.truck_id,
             "remaining_hours": round(self.remaining_hours, 4),
+            "heat_penalty_hours": round(self.heat_penalty_hours, 4),
+            "effective_remaining_hours": round(self.effective_remaining_hours, 4),
             "min_required_hours": round(self.min_required_hours, 4),
             "hard_cutoff_at": self.hard_cutoff_at,
             "stock_units": self.stock_units,
@@ -95,6 +103,12 @@ class BlockedLotRecord:
     remaining_hours: float
     hard_cutoff_at: str
     detail: str
+    heat_penalty_hours: float = 0.0
+
+    @property
+    def effective_remaining_hours(self) -> float:
+        """Remaining shelf life after subtracting the truck heat-exposure reduction."""
+        return self.remaining_hours - self.heat_penalty_hours
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -105,6 +119,8 @@ class BlockedLotRecord:
             "primary_priority": self.primary_priority,
             "triggered_rules": list(self.triggered_rules),
             "remaining_hours": round(self.remaining_hours, 4),
+            "heat_penalty_hours": round(self.heat_penalty_hours, 4),
+            "effective_remaining_hours": round(self.effective_remaining_hours, 4),
             "hard_cutoff_at": self.hard_cutoff_at,
             "detail": self.detail,
         }

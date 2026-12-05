@@ -9,9 +9,9 @@
 - **M1 `sku_bm25_retriever`**：低温乳品品类、乳蛋白含量、包装规格与卖点词的 BM25 文本召回，以及基于平移 Log-Sum-Exp 的极端分值数值稳定归一。
 - **M2 `flavor_graph_recall`**：口味与发酵菌种（保加利亚乳杆菌、嗜热链球菌、动物双歧杆菌等）协同图召回，采用 Welford 单遍流式统计与零方差防除零标准化。
 - **M3 `dairy_rrf_calibrator`**：异构多路倒数秩融合（RRF）与分位数秩校准，保障正单调尺度不变性、空召回退化安全语义及按策略摘要自动失效的候选池缓存。
-- **M4 `expiry_chain_filter`**：保质期红线半开区间 `[produced_at, hard_cutoff_at)` 校验，与冷车断链、召回锁定、封装破损的多规则固定优先级硬拦截。
+- **M4 `expiry_chain_filter`**：保质期红线半开区间 `[produced_at, hard_cutoff_at)` 校验，与冷车断链、召回锁定、封装破损的多规则固定优先级硬拦截；受热未断链批次照原到期日进门禁，按折减后剩余保质期判品类红线。
 - **M5 `shelf_pos_debiaser`**：便利店风幕冷柜首屏/黄金视线层位置偏置逆倾向加权（IPS / SNIPS）纠偏，避免底层高新鲜度短保单品被头部曝光淹没。
-- **M6 `truck_temp_monitor`**：基于 SQLite WAL 的冷链配送车温告警、临期禁售版本乐观锁更新，以及键顺序无关的规范化策略摘要（`policy_digest`）生成。
+- **M6 `truck_temp_monitor`**：基于 SQLite WAL 的冷链配送车温告警、临期禁售版本乐观锁更新，以及键顺序无关的规范化策略摘要（`policy_digest`）生成；车温逐条单次裁决，微超温不累计、重试幂等，未断链受热按车折减剩余保质期并驱动下游缓存失效。
 - **M7 `restock_audit_trail`**：补货推荐清单与临期剔除记录的 SQLite WAL 台账落盘、原子 JSON 导出（临时文件 + `fsync` + `os.replace`）及候选守恒核验。
 
 ## 目录结构
